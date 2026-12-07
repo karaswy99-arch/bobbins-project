@@ -258,7 +258,7 @@ $('imp').onclick=async()=>{
  let n=0;
  const out=[];for(const x0 of rec){const x=legacy(x0,gm);x.id=x.id||('i'+Date.now().toString(36)+n);x.t=x.t||Date.now()-n;x.sh=x.sh??1;x.u=Date.now();x.dirty=1;if(x.img)x.imgDirty=1;if(to)x.g=to;else if(!G.find(g=>g.id===x.g))x.g=G[0].id;out.push(x);n++}await tx('r','readwrite',o=>{out.forEach(v=>o.put(v))});
  for(const k in (j.images||{}))await put('i',j.images[k],k);
- R=(await all('r')).filter(x=>!x.del);fillG();Cloud.push();alert('تم استيراد '+n+' بوبين');
+ R=(await all('r')).filter(x=>!x.del);fillG();if(Cloud.importShared&&Cloud.admin){try{await Cloud.importShared(out,G);alert('تم استيراد ورفع '+n+' بوبين إلى السحابة بنجاح')}catch(e){console.error(e);alert('تم الحفظ محلياً لكن تعذر الرفع للسحابة. تأكد من دخول حساب المسؤول ثم أعد المحاولة.')}}else{Cloud.push();alert('تم استيراد '+n+' بوبين محلياً؛ الرفع يحتاج حساب المسؤول')};
 };
 $('wipe').onclick=async()=>{if(!confirm('حذف جميع البوبينات نهائياً؟'))return;if(!confirm('متأكد؟ ما في رجوع'))return;await clr('r');await clr('i');R=[];alert('تم الحذف')};
 $('bgs').onclick=e=>{const b=e.target.closest('button');if(!b)return;document.documentElement.dataset.bg=b.dataset.bg;try{localStorage.setItem('bg',b.dataset.bg)}catch(x){}};
@@ -346,7 +346,6 @@ else try{
  let rtU=[];
  function startRT(t0){
   rtU.forEach(f=>f());rtU=[];
-  if(!(Cloud.admin||Cloud.role))return;
   for(const [s,k] of [['g','groups'],['r','records']]){
    rtU.push(S.onSnapshot(S.query(S.collection(db,'s_'+k),S.where('u','>',t0)),async snap=>{
     const up=[];let nw=0,nm='';
@@ -363,10 +362,11 @@ else try{
   }
  }
  async function pull(){
-  const key='sync_'+Cloud.uid,last=+(localStorage.getItem(key)||0),t0=Date.now();
+  const key='sync_public_'+(Cloud.uid||'guest'),last=+(localStorage.getItem(key)||0),t0=Date.now();
   st('جاري المزامنة…');
   try{
-   for(const sh of (Cloud.admin||Cloud.role?[0,1,2]:[0,1]))for(const [s,k] of [['g','groups'],['r','records']]){if(sh===2&&k==='groups')continue;
+   const scopes=Cloud.admin||Cloud.role?[0,1,2]:Cloud.uid?[0,1]:[1];
+   for(const sh of scopes)for(const [s,k] of [['g','groups'],['r','records']]){if(sh===2&&k==='groups')continue;
     const loc=new Map((await all(s)).map(x=>[x.id,x]));
     const snap=await S.getDocs(sh===2?S.query(S.collection(db,'p_records'),S.where('to','array-contains',Cloud.uid)):S.query(S.collection(db,...P(k,sh)),S.where('u','>',Math.max(0,last-120000))));
     const up=[];
@@ -382,6 +382,16 @@ else try{
   }catch(e){st('تعذرت المزامنة، سيتم المحاولة لاحقاً')}
  }
  Cloud.push=push;
+ Cloud.importShared=async(records,groups)=>{
+  if(!Cloud.uid||!Cloud.admin)throw new Error('admin sign-in required');
+  const stamp=Date.now(),items=[];
+  for(const g of groups){if(g.sh===1)items.push({kind:'groups',id:g.id,data:{...g,sh:1,u:stamp,dirty:0}})}
+  for(const r of records){if(r.sh===1)items.push({kind:'records',id:r.id,data:{...r,sh:1,u:stamp,dirty:0}})}
+  for(let i=0;i<items.length;i+=400){const batch=S.writeBatch(db);for(const x of items.slice(i,i+400))batch.set(S.doc(db,'s_'+x.kind,x.id),x.data);await batch.commit()}
+  await tx('g','readwrite',o=>{groups.filter(g=>g.sh===1).forEach(g=>o.put({...g,sh:1,u:stamp,dirty:0}))});
+  await tx('r','readwrite',o=>{records.filter(r=>r.sh===1).forEach(r=>o.put({...r,sh:1,u:stamp,dirty:0}))});
+  await App.refresh();startRT(stamp-1000);st('تم رفع البيانات المشتركة: '+records.length+' بوبين');
+ };
  Cloud.dir=async()=>{try{const s=await S.getDocs(S.collection(db,'directory'));return s.docs.filter(d=>d.id!==Cloud.uid).map(d=>({id:d.id,name:d.data().name||''}))}catch(e){return []}};
  let liveOn=false;
  async function applyRemote(x,sh){
@@ -393,7 +403,7 @@ else try{
   if(!l&&x.o&&x.o!==Cloud.uid)toast('📥 بوبين جديد: '+(x.name||''));
  }
  function live(){
-  if(liveOn||!(Cloud.admin||Cloud.role))return;liveOn=true;
+  if(liveOn)return;liveOn=true;
   const t0=Date.now()-10000;
   const h=sh=>snap=>snap.docChanges().forEach(ch=>{const x=ch.doc.data();if(ch.type!=='removed'&&(x.u||0)>t0)applyRemote(x,sh)});
   S.onSnapshot(S.query(S.collection(db,'s_records'),S.where('u','>',t0)),h(1),()=>{});
@@ -498,7 +508,7 @@ else try{
  $('lg').onclick=()=>A.signInWithPopup(auth,new A.GoogleAuthProvider()).catch(e=>msg('تعذر الدخول: '+e.code));
  $('sc').onclick=async()=>{try{Cloud.rv=Cloud.rv||new A.RecaptchaVerifier(auth,'recap',{size:'invisible'});Cloud.cf=await A.signInWithPhoneNumber(auth,$('ph').value.trim(),Cloud.rv);$('cd').classList.remove('hide');$('vc').classList.remove('hide');msg('تم إرسال الرمز')}catch(e){msg('تعذر إرسال الرمز: '+e.code)}};
  $('vc').onclick=()=>Cloud.cf.confirm($('cd').value.trim()).catch(()=>msg('الرمز غير صحيح'));
- $('skip').onclick=()=>{sessionStorage.setItem('skip',1);showLogin(false)};
+ $('skip').onclick=()=>{sessionStorage.setItem('skip',1);showLogin(false);pull().then(live)};
  A.onAuthStateChanged(auth,async u=>{if(u&&Cloud.signing)return;
   if(u){
   if(u.providerData.some(p=>p.providerId==='password')&&!u.emailVerified){A.sendEmailVerification(u).catch(()=>{});msg('أرسلنا رسالة تحقق إلى بريدك. افتح الرابط ثم سجّل الدخول من جديد.');showLogin(true);A.signOut(auth);return}
@@ -508,36 +518,7 @@ else try{
   if(ad)Cloud.role='admin';else{try{const rd=await S.getDoc(S.doc(db,'roles',u.uid));Cloud.role=rd.exists()?rd.data().role:null}catch(e){}}
   try{localStorage.setItem('uid',u.uid);localStorage.setItem('adm',ad?'1':'0');localStorage.setItem('role',Cloud.role||'')}catch(e){}
   renderAdmin();showLogin(false);push().then(pull).then(live)}
-  else{
-    Cloud.uid=null;Cloud.admin=false;Cloud.role=null;rtU.forEach(f=>f());rtU=[];
-    renderAdmin();showLogin(false);
-    try{localStorage.removeItem('uid');localStorage.setItem('adm','0')}catch(e){}
-    // Public visitor: read the shared records/groups without signing in.
-    (async()=>{
-     try{
-      for(const [store,col] of [['r','s_records'],['g','s_groups']]){
-       const snap=await S.getDocs(S.collection(db,col)),up=[];
-       for(const d of snap.docs){const x=d.data(),l=await get(store,x.id);
-        if(l&&l.dirty)continue;
-        if(x.del){if(l&&l.sh===1)await del(store,x.id);continue}
-        x.sh=1;x.dirty=0;up.push(x);
-       }
-       if(up.length)await tx(store,'readwrite',o=>{up.forEach(v=>o.put(v))});
-      }
-      const cd=await S.getDoc(S.doc(db,'s_config','main'));
-      if(cd.exists()){const dd=cd.data();dd.fields=(dd.fields||[]).map(x=>[x.k,x.l,x.m,x.s??null,x.a??null]);try{localStorage.setItem('cfg',JSON.stringify(dd))}catch(e){}applyCfg(dd)}
-      await App.refresh();st('✅ متصل، عدد البوبينات: '+R.length);
-      const guestUnsubs=[];
-      guestUnsubs.push(S.onSnapshot(S.collection(db,'s_records'),snap=>snap.docChanges().forEach(async ch=>{
-       if(ch.type==='removed')return;await applyRemote(ch.doc.data(),1);
-      }),()=>{}));
-      guestUnsubs.push(S.onSnapshot(S.collection(db,'s_groups'),snap=>snap.docChanges().forEach(async ch=>{
-       if(ch.type==='removed')return;const x=ch.doc.data();if(x.del){await del('g',x.id)}else{x.sh=1;x.dirty=0;await put('g',x)}await App.refresh();
-      }),()=>{}));
-      Cloud.guestUnsubs=guestUnsubs;
-     }catch(e){st('تعذرت قراءة البوبينات العامة')}
-    })();
-   }
+  else{Cloud.uid=null;Cloud.admin=false;rtU.forEach(f=>f());rtU=[];liveOn=false;renderAdmin();try{localStorage.removeItem('uid');localStorage.setItem('adm','0')}catch(e){}if(!sessionStorage.getItem('skip'))showLogin(true);pull().then(live);st('جاري تحميل البيانات العامة…')}
  });
  addEventListener('online',()=>{if(Cloud.uid)push().then(pull)});
 }catch(e){st('تعذر الاتصال بالسحابة، يعمل بالوضع المحلي')}
