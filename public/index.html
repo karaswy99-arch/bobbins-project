@@ -366,7 +366,7 @@ else try{
   const key='sync_'+Cloud.uid,last=+(localStorage.getItem(key)||0),t0=Date.now();
   st('جاري المزامنة…');
   try{
-   for(const sh of (Cloud.admin||Cloud.role?[0,1,2]:[0]))for(const [s,k] of [['g','groups'],['r','records']]){if(sh===2&&k==='groups')continue;
+   for(const sh of (Cloud.admin||Cloud.role?[0,1,2]:[0,1]))for(const [s,k] of [['g','groups'],['r','records']]){if(sh===2&&k==='groups')continue;
     const loc=new Map((await all(s)).map(x=>[x.id,x]));
     const snap=await S.getDocs(sh===2?S.query(S.collection(db,'p_records'),S.where('to','array-contains',Cloud.uid)):S.query(S.collection(db,...P(k,sh)),S.where('u','>',Math.max(0,last-120000))));
     const up=[];
@@ -508,7 +508,36 @@ else try{
   if(ad)Cloud.role='admin';else{try{const rd=await S.getDoc(S.doc(db,'roles',u.uid));Cloud.role=rd.exists()?rd.data().role:null}catch(e){}}
   try{localStorage.setItem('uid',u.uid);localStorage.setItem('adm',ad?'1':'0');localStorage.setItem('role',Cloud.role||'')}catch(e){}
   renderAdmin();showLogin(false);push().then(pull).then(live)}
-  else{Cloud.uid=null;Cloud.admin=false;rtU.forEach(f=>f());rtU=[];renderAdmin();try{localStorage.removeItem('uid');localStorage.setItem('adm','0')}catch(e){}if(!sessionStorage.getItem('skip'))showLogin(true);st('غير مسجل الدخول: البيانات على هذا الجهاز فقط')}
+  else{
+    Cloud.uid=null;Cloud.admin=false;Cloud.role=null;rtU.forEach(f=>f());rtU=[];
+    renderAdmin();showLogin(false);
+    try{localStorage.removeItem('uid');localStorage.setItem('adm','0')}catch(e){}
+    // Public visitor: read the shared records/groups without signing in.
+    (async()=>{
+     try{
+      for(const [store,col] of [['r','s_records'],['g','s_groups']]){
+       const snap=await S.getDocs(S.collection(db,col)),up=[];
+       for(const d of snap.docs){const x=d.data(),l=await get(store,x.id);
+        if(l&&l.dirty)continue;
+        if(x.del){if(l&&l.sh===1)await del(store,x.id);continue}
+        x.sh=1;x.dirty=0;up.push(x);
+       }
+       if(up.length)await tx(store,'readwrite',o=>{up.forEach(v=>o.put(v))});
+      }
+      const cd=await S.getDoc(S.doc(db,'s_config','main'));
+      if(cd.exists()){const dd=cd.data();dd.fields=(dd.fields||[]).map(x=>[x.k,x.l,x.m,x.s??null,x.a??null]);try{localStorage.setItem('cfg',JSON.stringify(dd))}catch(e){}applyCfg(dd)}
+      await App.refresh();st('✅ متصل، عدد البوبينات: '+R.length);
+      const guestUnsubs=[];
+      guestUnsubs.push(S.onSnapshot(S.collection(db,'s_records'),snap=>snap.docChanges().forEach(async ch=>{
+       if(ch.type==='removed')return;await applyRemote(ch.doc.data(),1);
+      }),()=>{}));
+      guestUnsubs.push(S.onSnapshot(S.collection(db,'s_groups'),snap=>snap.docChanges().forEach(async ch=>{
+       if(ch.type==='removed')return;const x=ch.doc.data();if(x.del){await del('g',x.id)}else{x.sh=1;x.dirty=0;await put('g',x)}await App.refresh();
+      }),()=>{}));
+      Cloud.guestUnsubs=guestUnsubs;
+     }catch(e){st('تعذرت قراءة البوبينات العامة')}
+    })();
+   }
  });
  addEventListener('online',()=>{if(Cloud.uid)push().then(pull)});
 }catch(e){st('تعذر الاتصال بالسحابة، يعمل بالوضع المحلي')}
