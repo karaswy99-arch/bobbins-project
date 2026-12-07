@@ -1,0 +1,89 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function verified() {
+      return request.auth != null &&
+        (request.auth.token.get('email_verified', false) == true ||
+         request.auth.token.firebase.sign_in_provider == 'phone');
+    }
+    function isAdmin() {
+      return verified() && request.auth.token.get('email', '') == 'bhrlijin@gmail.com';
+    }
+    function hasRole() {
+      return exists(/databases/$(database)/documents/roles/$(request.auth.uid));
+    }
+    function role() {
+      return get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role;
+    }
+    function canRead()  { return isAdmin() || (verified() && hasRole()); }
+    function canWrite() { return isAdmin() || (verified() && hasRole() && role() == 'editor'); }
+
+    // البيانات المشتركة: المشاهد يقرأ، المحرر يكتب
+    match /s_records/{id} { allow read: if canRead(); allow write: if canWrite(); }
+    match /s_groups/{id}  { allow read: if canRead(); allow write: if canWrite(); }
+    match /s_images/{id}  { allow read: if canRead(); allow write: if canWrite(); }
+
+    // الإعدادات (حجم الخط والخانات): المسؤول فقط يكتب
+    match /s_config/{id} { allow read: if canRead(); allow write: if isAdmin(); }
+
+    // الصلاحيات: المسؤول فقط يكتب، وكل مستخدم يقرأ صلاحيته
+    match /roles/{uid} {
+      allow read: if verified() && (request.auth.uid == uid || isAdmin());
+      allow write: if isAdmin();
+    }
+
+    // بيانات المستخدمين (الاسم والبريد أو الهاتف): صاحبها والمسؤول يقرأون
+    match /profiles/{uid} {
+      allow read: if verified() && (request.auth.uid == uid || isAdmin());
+      allow create, update: if verified() && request.auth.uid == uid;
+    }
+
+
+
+    // بوبينات مرسلة لأشخاص محددين: يقرأها المستلمون فقط، ويعدّلها صاحبها
+    match /p_records/{id} {
+      allow read: if canRead() && request.auth.uid in resource.data.to;
+      allow create: if canRead() && request.resource.data.o == request.auth.uid && request.auth.uid in request.resource.data.to;
+      allow update: if canRead() && resource.data.o == request.auth.uid && request.resource.data.o == request.auth.uid;
+      allow delete: if isAdmin() || resource.data.o == request.auth.uid;
+    }
+    match /p_images/{id} {
+      allow read: if canRead() && request.auth.uid in resource.data.to;
+      allow create, update: if canRead() && request.resource.data.o == request.auth.uid;
+      allow delete: if isAdmin() || resource.data.o == request.auth.uid;
+    }
+
+    // غرف المحادثة (شخص أو أكثر): تُقرأ فقط من أعضائها
+    match /rooms/{id} {
+      allow read: if canRead() && request.auth.uid in resource.data.members;
+      allow create, update: if canRead() && request.auth.uid in request.resource.data.members;
+    }
+
+    // المحادثة: العامة لكل أصحاب الصلاحيات، والخاصة لطرفيها فقط
+    function inRoom(room) {
+      return room == 'general' || room.matches('.*' + request.auth.uid + '.*');
+    }
+    match /chats/{room}/messages/{id} {
+      allow read: if canRead() && inRoom(room);
+      allow create: if canRead() && inRoom(room) && request.resource.data.from == request.auth.uid;
+      allow delete: if isAdmin() || (canRead() && resource.data.from == request.auth.uid);
+    }
+    // الملصقات المشتركة
+    match /stickers/{id} {
+      allow read: if canRead();
+      allow create: if canRead();
+      allow delete: if isAdmin() || (canRead() && resource.data.by == request.auth.uid);
+    }
+    // دليل الأسماء (الاسم فقط) لاختيار من تراسله
+    match /directory/{uid} {
+      allow read: if canRead();
+      allow write: if verified() && request.auth.uid == uid;
+    }
+
+    // البيانات الخاصة: صاحب الحساب فقط
+    match /users/{uid}/{col}/{id} {
+      allow read, write: if verified() && request.auth.uid == uid;
+    }
+  }
+}
