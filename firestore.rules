@@ -20,8 +20,8 @@ service cloud.firestore {
     function canWrite() { return isAdmin() || (verified() && hasRole() && role() == 'editor'); }
 
     // البيانات المشتركة: المشاهد يقرأ، المحرر يكتب
-    match /s_records/{id} { allow read: if true; allow write: if canWrite(); }
-    match /s_groups/{id}  { allow read: if true; allow write: if canWrite(); }
+    match /s_records/{id} { allow read: if canRead(); allow write: if canWrite(); }
+    match /s_groups/{id}  { allow read: if canRead(); allow write: if canWrite(); }
     match /s_images/{id}  { allow read: if canRead(); allow write: if canWrite(); }
 
     // الإعدادات (حجم الخط والخانات): المسؤول فقط يكتب
