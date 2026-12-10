@@ -61,28 +61,5 @@
   - بعد التحديث نفّذ firebase deploy لنشر الملفات والقواعد الجديدة.
 
 
-==============================
-الربط مع GitHub والنشر التلقائي
-==============================
-
-بعد إعداد Firebase ووضع القيم الصحيحة في public/firebase-config.js و .firebaserc:
-
-1) أنشئ Repository جديداً على GitHub.
-2) ارفع محتويات مجلد bobbins-project إلى المستودع (يجب أن يكون firebase.json في جذر المستودع).
-3) من Firebase Console > Project settings > Service accounts أنشئ مفتاحاً خاصاً لحساب خدمة.
-   احتفظ بملف JSON بسرية تامة ولا ترفعه إلى GitHub.
-4) في GitHub افتح المستودع:
-   Settings > Secrets and variables > Actions > New repository secret
-   وأضف:
-   - FIREBASE_PROJECT_ID: معرف مشروع Firebase.
-   - FIREBASE_SERVICE_ACCOUNT: محتوى ملف JSON كاملاً.
-5) تأكد أن الفرع الأساسي اسمه main، وفعّل GitHub Actions إذا طُلب منك ذلك.
-
-بعدها كل Push إلى main يشغّل النشر تلقائياً إلى Firebase Hosting
-وينشر أيضاً قواعد وفهارس Firestore حسب firebase.json.
-
-مهم:
-- تعديل الملفات على جهازك لا يصل إلى GitHub تلقائياً؛ يجب تنفيذ Commit و Push.
-- لا ترفع ملف حساب الخدمة أو كلمات المرور أو المفاتيح الخاصة إلى المستودع.
-- public/firebase-config.js يحتوي إعدادات تطبيق الويب العامة، وليس مفتاح حساب الخدمة.
-- أول نشر يتطلب إكمال إعداد Firebase وتفعيل الخدمات المطلوبة كما في التعليمات أعلاه.
+بيانات البوبينات الأساسية (تحديث 2026-12-10):
+يتم تحميل default-data.json تلقائياً عند أول فتح للموقع على كل جهاز، مع تجنب إضافة السجلات الموجودة مسبقاً. المجموعات: الدفتر الكبير، الدفتر الوسطاني، الدفتر الجديد، الدفتر الصغير.
